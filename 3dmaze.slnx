@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="3dmaze/3dmaze.vcxproj" Id="2b7ae834-ab28-428b-95aa-38453e8f30ff" />
+</Solution>
