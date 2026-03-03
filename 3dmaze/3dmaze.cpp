@@ -5,15 +5,15 @@
 #include "3dmaze.hpp"
 
 bool Maze3D::solve() {
-    std::vector<bool> visited(voxel_w * voxel_h * voxel_d, false);
     std::vector<std::int32_t> parent(voxel_w * voxel_h * voxel_d, -1);
+    distance = std::vector<std::int32_t>(voxel_w * voxel_h * voxel_d, -1);
 
     const auto start = Node{ 1,1,1 };
     const auto goalIdx = index(voxel_w - 2, voxel_h - 2, voxel_d - 2);
 
     std::queue<Node> q;
     q.push(start);
-    visited[index(start.x, start.y, start.z)] = true;
+    distance[index(start.x, start.y, start.z)] = 0;
 
     while (!q.empty()) {
         const auto n = q.front(); q.pop();
@@ -38,14 +38,13 @@ bool Maze3D::solve() {
                 continue;
 
             const auto nextIdx = index(nx, ny, nz);
-            if (visited[nextIdx]) 
+            if (distance[nextIdx] != -1) 
+                continue; // already visited
+            if (grid[nextIdx].is_wall) 
                 continue;
 
-            if (!grid[nextIdx].is_wall) {
-                visited[nextIdx] = true;
-                parent[nextIdx] = currIdx;
-                q.push({ nx,ny,nz });
-            }
+            distance[nextIdx] = distance[currIdx] + 1;
+            q.push({ nx,ny,nz });
         }
     }
 
@@ -53,9 +52,9 @@ bool Maze3D::solve() {
 }
 
 void Maze3D::generateVoxelMaze() {
-    std::vector<std::array<int, 3>> active;
+    std::vector<std::array<std::int32_t, 3>> active;
 
-    auto carve = [&](int x, int y, int z) { grid[index(x, y, z)].is_wall = false; };
+    auto carve = [&](auto x, auto y, auto z) { grid[index(x, y, z)].is_wall = false; };
 
     // start at random odd cell
     active.push_back({ 1,1,1 });
@@ -64,7 +63,7 @@ void Maze3D::generateVoxelMaze() {
     std::uniform_real_distribution<> prob(0.0, 1.0);
 
     while (!active.empty()) {
-        int i;
+        std::int32_t i;
         if (prob(rng) < mazeData.corridor_randomness)
             i = static_cast<std::int32_t>(active.size()) - 1;  // newest
         else
@@ -72,11 +71,11 @@ void Maze3D::generateVoxelMaze() {
 
         auto [x, y, z] = active[i];
 
-        std::vector<std::array<int, 3>> neighbors;
-        const int dirs[6][3] = { {2,0,0},{-2,0,0},{0,2,0},{0,-2,0},{0,0,2},{0,0,-2} };
+        std::vector<std::array<std::int32_t, 3>> neighbors;
+        const std::int32_t dirs[6][3] = { {2,0,0},{-2,0,0},{0,2,0},{0,-2,0},{0,0,2},{0,0,-2} };
 
         for (auto& d : dirs) {
-            int nx = x + d[0], ny = y + d[1], nz = z + d[2];
+            const auto nx = x + d[0], ny = y + d[1], nz = z + d[2];
             if (nx < 0 || ny < 0 || nz < 0 || nx >= voxel_w || ny >= voxel_h || nz >= voxel_d)
                 continue;
             if (grid[index(nx, ny, nz)].is_wall)
@@ -106,7 +105,7 @@ void Maze3D::addDeadEnds() {
             // randomly carve a short spur
             std::int32_t dirs[6][3] = { {2,0,0},{-2,0,0},{0,2,0},{0,-2,0},{0,0,2},{0,0,-2} };
             std::shuffle(std::begin(dirs), std::end(dirs), rng);
-            for (auto& d : dirs) {
+            for (const auto& d : dirs) {
                 const auto nx = x + d[0], ny = y + d[1], nz = z + d[2];
                 if (nx < 0 || ny < 0 || nz < 0 || nx >= voxel_w || ny >= voxel_h || nz >= voxel_d) continue;
                 if (grid[index(nx, ny, nz)].is_wall) {
@@ -136,7 +135,9 @@ void Maze3D::computeIntersections() {
                         ++openCount;
                 }
 
-                grid[idx].is_intersection = (openCount > 2);
+                grid[idx].is_intersection = (openCount > 1);
+                grid[idx].is_deadend = (openCount == 1);
+
             }
         }
     }

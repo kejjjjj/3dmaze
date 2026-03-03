@@ -26,7 +26,15 @@ bool MapExporter::Export(const ExporterData& _flags)
 	auto boxes = maze.mergeWalls();
 
 	for (auto& box : boxes) {
-		const auto b = CreateBrush(box, flags.blocksize);
+		auto b = CreateBrush(box, flags.blocksize);
+
+		//randomly rotate walls
+		if (std::uniform_real_distribution<>(0.0, 1.0)(rng) < 0.5) {
+			const auto randInt = std::uniform_int_distribution<>(0, 5)(rng);
+			b.tex_rotations[randInt] = static_cast<float>(std::uniform_real_distribution<>(0.0, 360.0)(rng));
+		}
+
+		RandomlyExtendBrushOutward(b);
 		WriteBrush(b, brushIdx++);
 	}
 
@@ -36,25 +44,6 @@ bool MapExporter::Export(const ExporterData& _flags)
 		auto b = CreateBrush(box, flags.blocksize);
 		WriteLadder(brushIdx, b);
 	}
-
-	//for (auto z = 0; z < maze.voxel_d - 3; ++z) {
-	//	for (auto y = MIN_Y; y < maze.voxel_h - MIN_Y; ++y) {
-	//		for (auto x = MIN_X; x < maze.voxel_w - MIN_X; ++x) {
-
-	//			const auto& cell = maze.grid.at(maze.index(x, y, z));
-	//		
-	//			if (cell.is_wall)
-	//				continue;
-
-	//			const auto& aboveCell = maze.grid.at(maze.index(x, y, z + 1));
-
-	//			if (aboveCell.is_wall)
-	//				continue;
-
-	//			WriteLadder(brushIdx, x, y, z, flags.blocksize);
-	//		}
-	//	}
-	//}
 
 	WriteLightGrid(brushIdx++);
 	WriteSkybox(brushIdx);
@@ -67,6 +56,41 @@ bool MapExporter::Export(const ExporterData& _flags)
 	WriteEntities(1);
 
 	return true;
+}
+
+void MapExporter::RandomlyExtendBrushOutward(brush_t& b) {
+
+	if (std::uniform_real_distribution<>(0.0, 1.0)(rng) > 0.1)
+		return;
+
+	const auto idx = std::uniform_int_distribution<>(0, 5)(rng);
+
+	const auto offsetAmount = std::uniform_int_distribution<>(0, (idx == 2 || idx == 5) ? 32 : flags.blocksize / 2)(rng);
+
+	//randomly extend walls a bit
+	switch (idx) {
+	case 0:
+		b.mins[0] -= offsetAmount;
+		break;
+	case 1:
+		b.mins[1] -= offsetAmount;
+		break;
+	case 2:
+		b.mins[2] -= offsetAmount;
+		break;
+	case 3:
+		b.maxs[0] += offsetAmount;
+		break;
+	case 4:
+		b.maxs[1] += offsetAmount;
+		break;
+	case 5:
+		b.maxs[2] += offsetAmount;
+		break;
+	default:
+		break;
+	}
+	
 }
 
 void MapExporter::WriteMapRelatedUnnecessaryStuff()
@@ -96,7 +120,6 @@ MapExporter::brush_t MapExporter::CreateBrush(std::int32_t x, std::int32_t y, st
 	brush_t brush{};
 
 	brush.is_wall = cell.is_wall;
-	brush.is_intersection = cell.is_intersection;
 	brush.is_solve_cell = cell.is_solve_cell;
 
 	brush.mins[0] = x * blocksize;
@@ -202,8 +225,8 @@ void MapExporter::WriteBrushContents(const brush_t& brush)
 			<< " ( " << a[0] << " " << a[1] << " " << a[2] << " )"
 			<< " ( " << b[0] << " " << b[1] << " " << b[2] << " )"
 			<< " ( " << c[0] << " " << c[1] << " " << c[2] << " ) "
-			<< brush.textures[(int)tex]
-			<< " 64 64 0 0 0 0 lightmap_gray 63840 63840 0 0 0 0\n";
+			<< brush.textures[static_cast<int>(tex)]
+			<< std::format(" 64 64 0 0 {} 0 lightmap_gray 63840 63840 0 0 0 0\n", brush.tex_rotations[static_cast<int>(tex)]);
 	};
 
 	float p1[3], p2[3], p3[3];
@@ -418,7 +441,7 @@ void MapExporter::WriteBarriers(std::int32_t& index) {
 void MapExporter::WriteEndPlatform(std::int32_t i) {
 	endPlatform = CreateBrush(maze.voxel_w - 2, maze.voxel_h - 2, maze.voxel_d - 2, flags.blocksize);
 
-	const auto platformSize = flags.blocksize / 8;
+	const auto platformSize = (flags.blocksize / 4.f) - flags.ladderSize * 2;
 
 	endPlatform.mins[0] = endPlatform.origin[0] + platformSize;
 	endPlatform.mins[1] = endPlatform.origin[1] + platformSize;
@@ -440,15 +463,15 @@ void MapExporter::WriteEndPlatform(std::int32_t i) {
 void MapExporter::WriteTriggers(std::int32_t& index) {
 
 	auto firstBrush = CreateBrush(1, 1, 0, flags.blocksize);
-	auto lastBrush = endPlatform;
+	brush_t lastBrush = endPlatform;
 
 	firstBrush.mins[2] = firstBrush.maxs[2];
 	firstBrush.maxs[2] = firstBrush.mins[2] + 16;
 
 	char buff[256];
 	sprintf_s(buff, 
-		"This is an automatically generated 3d maze of size ^2%dx%dx%d^7 where blocksize is ^2%d ^7units\n"
-		"The end platform is marked with a black and red texture", 
+		"This is an automatically generated 3d maze of size ^2%dx%dx%d^7 where blocksize is ^2%d ^7units"
+		" --- The end platform is marked with a black and red texture", 
 		maze.voxel_w, maze.voxel_h, maze.voxel_d, flags.blocksize);
 
 	WriteTrigger(index++, firstBrush, buff);
@@ -474,8 +497,8 @@ void MapExporter::WriteEntities(std::int32_t index)
 	WriteSpawnPoint(index++);
 	WriteTriggers(index);
 
-	const float color[3] = { 1, 1, 1 };
 	auto numLights = 0;
+	const auto maxDist = *std::max_element(maze.distance.begin(), maze.distance.end());
 
 	for (auto z = 0; z < maze.voxel_d; ++z) {
 		for (auto y = 0; y < maze.voxel_h; ++y) {
@@ -484,21 +507,54 @@ void MapExporter::WriteEntities(std::int32_t index)
 				auto b = CreateBrush(x, y, z, flags.blocksize);
 
 				if (flags.showSolution && b.is_solve_cell) {
-					WriteEntityModel(index++, b.origin, "character_russian_farmer");
+					WriteEntityModel(index++, b.origin, "character_russian_farmer", 0, 2);
 				}
 
-				if (!b.is_intersection)
+				if (z < 1 || z >= maze.voxel_d - 2)
 					continue;
 
-				if (numLights < 2048) {
-					WriteEntityLight(index++, b.origin, color, flags.blocksize * 2.f);
-					numLights++;
+				const auto& cell = maze.grid.at(maze.index(x, y, z));
+				const auto& belowCell = maze.grid.at(maze.index(x, y, z - 1));
+
+				if (cell.is_deadend && belowCell.is_wall && std::uniform_real_distribution<>(0.0, 1.0)(rng) < 0.3) {
+					b.origin[2] = b.mins[2];
+					WriteEntityModel(index++, b.origin, "ch_baby_carriage", 0, std::uniform_real_distribution<float>(2.f, 10.f)(rng));
 				}
+
+				if (!cell.is_intersection)
+					continue;
+
+				const auto& aboveCell = maze.grid.at(maze.index(x, y, z + 1));
+
+				//don't write lamps when there is no ceiling or in a ladder
+				if(belowCell.is_wall && aboveCell.is_wall)
+					WriteLight(index, b, maze.index(x, y, z), maxDist, numLights);
 			}
 		}
 	}
 
 
+}
+void MapExporter::WriteLight(std::int32_t& index, brush_t& b, std::int32_t cellIndex, std::int32_t maxDist, std::int32_t& numLights)
+{
+	const float color[3] = { 1, 1, 1 };
+	const auto lampDistribution = std::uniform_real_distribution<>(0.0, 1.0)(rng);
+	const auto depthFactor = float(maze.distance[cellIndex]) / float(maxDist);
+	const auto intensity = 1.f * (1.f - depthFactor);
+
+	//50% chance to add a light
+	if (lampDistribution < 0.5)
+		return;
+
+	b.origin[2] = b.maxs[2];
+	if (numLights < 2048 && lampDistribution > 0.75f) {
+		WriteEntityModel(index++, b.origin, "ch_industrial_light_01_on", nullptr, 2);
+		b.origin[2] -= 80; //distance from lamp root to actual lamp
+		WriteEntityLight(index++, b.origin, color, flags.blocksize * 2.f, intensity);
+		numLights++;
+	} else {
+		WriteEntityModel(index++, b.origin, "ch_industrial_light_01_off", nullptr, 2);
+	}
 }
 void MapExporter::WriteSpawnPoint(std::int32_t index)
 {
@@ -534,7 +590,7 @@ void MapExporter::WriteEntity(std::int32_t index, const float* origin, const std
 
 	ss << "}\n";
 }
-void MapExporter::WriteEntityModel(std::int32_t index, const float* origin, const std::string_view& classname, float* angles)
+void MapExporter::WriteEntityModel(std::int32_t index, const float* origin, const std::string_view& classname, float* angles, const float modelscale)
 {
 	ss << "// entity " << index << '\n';
 	ss << "{\n";
@@ -544,6 +600,7 @@ void MapExporter::WriteEntityModel(std::int32_t index, const float* origin, cons
 		ss << "\"angles\" \"" << angles[0] << ' ' << angles[1] << ' ' << angles[2] << "\"\n";
 	
 	ss << "\"model\" \"" << classname << "\"\n";
+	ss << "\"modelscale\" \"" << modelscale << "\"\n";
 	ss << "\"classname\" \"" << "misc_model" << "\"\n";
 
 	ss << "}\n";

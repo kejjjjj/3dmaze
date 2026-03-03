@@ -28,11 +28,10 @@ struct MazeData {
 class Maze3D {
     friend struct MapExporter;
 public:
-    Maze3D(std::int32_t w, std::int32_t h, std::int32_t d) : 
-        width(w), height(h), depth(d), 
-        voxel_w(2*w + 1), voxel_h(2*h + 1), voxel_d(2*d + 1),
-        grid(voxel_w* voxel_h* voxel_d), rng(std::random_device{}()) {
-    }
+    Maze3D(std::int32_t vw, std::int32_t vh, std::int32_t vd)
+        : voxel_w(vw), voxel_h(vh), voxel_d(vd),
+        width((vw - 1) / 2), height((vh - 1) / 2), depth((vd - 1) / 2),
+        grid(vw* vh* vd), rng(std::random_device{}()) {}
 
     inline void generate(const MazeData& data) {
         mazeData = data;
@@ -50,6 +49,7 @@ private:
     std::int32_t width{}, height{}, depth{};
     std::int32_t voxel_w{}, voxel_h{}, voxel_d{};
     std::vector<Cell> grid;
+    std::vector<std::int32_t> distance;
     std::mt19937 rng;
     MazeData mazeData;
 
