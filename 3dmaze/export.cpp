@@ -23,24 +23,25 @@ bool MapExporter::Export(const ExporterData& _flags)
 	std::int32_t brushIdx{};
 
 	//optimize geometry by creating max cuboids
-	auto boxes = maze.mergeWalls();
+	const auto boxes = maze.mergeWalls();
 
-	for (auto& box : boxes) {
+	for (const auto& box : boxes) {
 		auto b = CreateBrush(box, flags.blocksize);
 
-		//randomly rotate walls
-		if (std::uniform_real_distribution<>(0.0, 1.0)(rng) < 0.5) {
-			const auto randInt = std::uniform_int_distribution<>(0, 5)(rng);
-			b.tex_rotations[randInt] = static_cast<float>(std::uniform_real_distribution<>(0.0, 360.0)(rng));
+		if (flags.useRandomness) {
+			//randomly rotate walls
+			if (std::uniform_real_distribution<>(0.0, 1.0)(rng) < 0.5) {
+				const auto randInt = std::uniform_int_distribution<>(0, 5)(rng);
+				b.tex_rotations[randInt] = static_cast<float>(std::uniform_real_distribution<>(0.0, 360.0)(rng));
+			}
+			RandomlyExtendBrushOutward(b);
 		}
-
-		RandomlyExtendBrushOutward(b);
 		WriteBrush(b, brushIdx++);
 	}
 
 	auto emptyBoxes = maze.mergeTallEmptySpaces();
 
-	for (auto& box : emptyBoxes) {
+	for (const auto& box : emptyBoxes) {
 		auto b = CreateBrush(box, flags.blocksize);
 		WriteLadder(brushIdx, b);
 	}
@@ -270,13 +271,18 @@ void MapExporter::WriteBrushContents(const brush_t& brush)
 void MapExporter::WriteLightGrid(std::int32_t index)
 {
 	auto firstBrush = CreateBrush(1, 1, 1, flags.blocksize);
+	const auto lastBrush = CreateBrush(maze.voxel_w - 1, maze.voxel_h - 1, maze.voxel_d - 1, flags.blocksize);
 
-	firstBrush.textures[(int)eTextures::posZ] = "lightgrid_volume";
-	firstBrush.textures[(int)eTextures::posY] = "lightgrid_volume";
-	firstBrush.textures[(int)eTextures::posX] = "lightgrid_volume";
-	firstBrush.textures[(int)eTextures::negX] = "lightgrid_volume";
-	firstBrush.textures[(int)eTextures::negY] = "lightgrid_volume";
-	firstBrush.textures[(int)eTextures::negZ] = "lightgrid_volume";
+	firstBrush.maxs[0] = lastBrush.maxs[0];
+	firstBrush.maxs[1] = lastBrush.maxs[1];
+	firstBrush.maxs[2] = lastBrush.maxs[2];
+
+	firstBrush.textures[(int)eTextures::posZ] = "lightgrid_sky";
+	firstBrush.textures[(int)eTextures::posY] = "lightgrid_sky";
+	firstBrush.textures[(int)eTextures::posX] = "lightgrid_sky";
+	firstBrush.textures[(int)eTextures::negX] = "lightgrid_sky";
+	firstBrush.textures[(int)eTextures::negY] = "lightgrid_sky";
+	firstBrush.textures[(int)eTextures::negZ] = "lightgrid_sky";
 
 	WriteBrush(firstBrush, index);
 }
@@ -516,9 +522,9 @@ void MapExporter::WriteEntities(std::int32_t index)
 				const auto& cell = maze.grid.at(maze.index(x, y, z));
 				const auto& belowCell = maze.grid.at(maze.index(x, y, z - 1));
 
-				if (cell.is_deadend && belowCell.is_wall && std::uniform_real_distribution<>(0.0, 1.0)(rng) < 0.3) {
+				if (flags.useRandomness && cell.is_deadend && belowCell.is_wall && std::uniform_real_distribution<>(0.0, 1.0)(rng) < 0.1) {
 					b.origin[2] = b.mins[2];
-					WriteEntityModel(index++, b.origin, "ch_baby_carriage", 0, std::uniform_real_distribution<float>(2.f, 10.f)(rng));
+					WriteEntityModel(index++, b.origin, "ch_baby_carriage", 0, std::uniform_real_distribution<float>(2.f, 7.f)(rng));
 				}
 
 				if (!cell.is_intersection)
@@ -540,14 +546,14 @@ void MapExporter::WriteLight(std::int32_t& index, brush_t& b, std::int32_t cellI
 	const float color[3] = { 1, 1, 1 };
 	const auto lampDistribution = std::uniform_real_distribution<>(0.0, 1.0)(rng);
 	const auto depthFactor = float(maze.distance[cellIndex]) / float(maxDist);
-	const auto intensity = 1.f * (1.f - depthFactor);
+	const auto intensity = flags.visualCues ? 1.f * (1.f - depthFactor) : 1.f;
 
-	//50% chance to add a light
-	if (lampDistribution < 0.5)
+	//25% chance to add a light
+	if (lampDistribution < 0.75)
 		return;
 
 	b.origin[2] = b.maxs[2];
-	if (numLights < 2048 && lampDistribution > 0.75f) {
+	if (numLights < 2048 && lampDistribution >= 0.875f) {
 		WriteEntityModel(index++, b.origin, "ch_industrial_light_01_on", nullptr, 2);
 		b.origin[2] -= 80; //distance from lamp root to actual lamp
 		WriteEntityLight(index++, b.origin, color, flags.blocksize * 2.f, intensity);

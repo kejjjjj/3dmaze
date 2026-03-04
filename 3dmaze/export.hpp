@@ -12,6 +12,8 @@ struct ExporterData {
 	std::string wallTexture{ "ch_brick_wall_07" };
 	float ladderSize{ 512.f / 8.f };
 	std::uint16_t blocksize{ 512 };
+	bool useRandomness{ false };
+	bool visualCues{ true };
 	bool showSolution{ false };
 };
 

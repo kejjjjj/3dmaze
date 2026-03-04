@@ -12,6 +12,8 @@ struct Preferences {
     float ladderSize{ 32.f };
     std::int32_t inputSize{ 41 };
     std::uint16_t blocksize{ 512 };
+    bool useRandomness{ false };
+    bool visualCues{ true };
     bool showSolution{ false };
 };
 
@@ -27,6 +29,8 @@ Options:
   --randomness=F      Corridor randomness [0.0 - 1.0]
   --texture=NAME      Wall texture name
   --showSolution      Highlight solution path
+  --useRandomness     Randomly extrude and rotate walls
+  --visualCues        Light intensity decreases as you walk along the correct path
   --help              Show this help
 )";
 }
@@ -62,9 +66,9 @@ static bool ParseArgs(int argc, char** argv, Preferences& prefs)
 
         std::string arg = argv[i];
 
-        auto value = [&](const std::string& key) {
+        const auto value = [&](const std::string& key) {
             return arg.substr(key.size());
-            };
+        };
 
         if (arg == "--help") {
             PrintHelp();
@@ -89,6 +93,12 @@ static bool ParseArgs(int argc, char** argv, Preferences& prefs)
 
         else if (arg == "--showSolution")
             prefs.showSolution = true;
+
+        else if (arg == "--useRandomness")
+            prefs.useRandomness = true;
+
+        else if (arg == "--visualCues")
+            prefs.visualCues = true;
 
         else {
             std::cerr << "Unknown argument: " << arg << "\n";
@@ -125,6 +135,8 @@ int main(int argc, char** argv)
                 .wallTexture = prefs.wallTexture,
                 .ladderSize = prefs.ladderSize,
                 .blocksize = prefs.blocksize,
+                .useRandomness = prefs.useRandomness,
+                .visualCues = prefs.visualCues,
                 .showSolution = prefs.showSolution
             }))
             std::cout << "exported\n";
